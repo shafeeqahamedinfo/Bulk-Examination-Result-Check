@@ -244,6 +244,7 @@ include __DIR__ . '/../../includes/header.php';
                     <label><input type="checkbox" class="col-vis" data-col="col-sem" checked> Semester</label>
                     <label><input type="checkbox" class="col-vis" data-col="col-marks" checked> Total Marks</label>
                     <label><input type="checkbox" class="col-vis" data-col="col-arrear" checked> Arrear Count</label>
+                    <label><input type="checkbox" class="col-vis" data-col="col-checked" checked> Last Checked</label>
                 </div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" id="exportSelectedBtn" disabled>Export Selected (CSV)</button>
@@ -270,12 +271,13 @@ include __DIR__ . '/../../includes/header.php';
                     <th class="col-marks"><a href="?<?= e(http_build_query(array_merge($_GET, ['sort' => 'total_marks', 'dir' => $dir === 'ASC' ? 'DESC' : 'ASC']))) ?>">Total Marks</a></th>
                     <th>Result Status</th>
                     <th class="col-arrear"><a href="?<?= e(http_build_query(array_merge($_GET, ['sort' => 'arrear_count', 'dir' => $dir === 'ASC' ? 'DESC' : 'ASC']))) ?>">Arrears</a></th>
+                    <th class="col-checked"><a href="?<?= e(http_build_query(array_merge($_GET, ['sort' => 'retrieved_at', 'dir' => $dir === 'ASC' ? 'DESC' : 'ASC']))) ?>">Last Checked</a></th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($rows)): ?>
-                    <tr><td colspan="11" class="text-center text-muted">No matching student results found.</td></tr>
+                    <tr><td colspan="12" class="text-center text-muted">No matching student results found.</td></tr>
                 <?php else: ?>
                     <?php foreach ($rows as $i => $row): ?>
                         <?php
@@ -313,6 +315,7 @@ include __DIR__ . '/../../includes/header.php';
                                 </span>
                             </td>
                             <td class="col-arrear"><?= (int)$row['arrear_count'] ?></td>
+                            <td class="col-checked"><?= e($row['retrieved_at'] ?: '—') ?></td>
                             <td class="actions-cell">
                                 <a href="<?= e(url('modules/results/view.php?id=' . (int)$row['id'])) ?>" class="btn btn-primary btn-xs">View Full</a>
                                 <button type="button" class="btn btn-outline btn-xs quick-sub-btn" data-id="<?= (int)$row['id'] ?>">Subjects</button>
