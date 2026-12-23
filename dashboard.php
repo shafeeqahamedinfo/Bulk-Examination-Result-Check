@@ -64,6 +64,7 @@ try {
     $recentBatches = $pdo->query("
         SELECT b.*,
                COUNT(r.id) AS result_count,
+               MAX(r.retrieved_at) AS last_checked_at,
                (SELECT job_status FROM fetch_jobs fj WHERE fj.batch_id = b.id ORDER BY fj.id DESC LIMIT 1) AS latest_status
         FROM batches b
         LEFT JOIN results r ON r.batch_id = b.id
@@ -234,7 +235,7 @@ include __DIR__ . '/includes/header.php';
                                 <th>Faculty</th>
                                 <th>Semester</th>
                                 <th>Total Students</th>
-                                <th>Processing Date</th>
+                                <th>Last Checked</th>
                                 <th>Status</th>
                             </tr>
                         </thead>
@@ -248,7 +249,7 @@ include __DIR__ . '/includes/header.php';
                                         <td><?= e($b['faculty']) ?></td>
                                         <td><?= e($b['semester'] ?: '—') ?></td>
                                         <td><?= number_format((int)$b['result_count']) ?></td>
-                                        <td><?= e($b['created_at']) ?></td>
+                                        <td><?= e($b['last_checked_at'] ?: $b['created_at']) ?></td>
                                         <td><span class="badge badge-info"><?= e(strtoupper($b['latest_status'] ?: 'READY')) ?></span></td>
                                     </tr>
                                 <?php endforeach; ?>

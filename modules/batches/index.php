@@ -87,6 +87,7 @@ $batches = $pdo->query("
     SELECT b.*,
            COUNT(r.id) AS total_students,
            SUM(CASE WHEN r.result_status = 'RESULT AVAILABLE' THEN 1 ELSE 0 END) AS available_count,
+           MAX(r.retrieved_at) AS last_checked_at,
            (SELECT id FROM fetch_jobs fj WHERE fj.batch_id = b.id ORDER BY fj.id DESC LIMIT 1) AS latest_job_id,
            (SELECT job_status FROM fetch_jobs fj WHERE fj.batch_id = b.id ORDER BY fj.id DESC LIMIT 1) AS latest_status
     FROM batches b
@@ -188,12 +189,13 @@ include __DIR__ . '/../../includes/header.php';
                     <th>Students</th>
                     <th>Status</th>
                     <th>Created</th>
+                    <th>Last Checked</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($batches)): ?>
-                    <tr><td colspan="9" class="text-center text-muted">No batches found.</td></tr>
+                    <tr><td colspan="10" class="text-center text-muted">No batches found.</td></tr>
                 <?php else: ?>
                     <?php foreach ($batches as $b): ?>
                         <tr>
@@ -205,6 +207,7 @@ include __DIR__ . '/../../includes/header.php';
                             <td><strong><?= (int)$b['total_students'] ?></strong> <small class="text-muted">(<?= (int)$b['available_count'] ?> available)</small></td>
                             <td><span class="badge badge-info"><?= e(strtoupper($b['latest_status'] ?: 'READY')) ?></span></td>
                             <td><?= e($b['created_at']) ?></td>
+                            <td><?= e($b['last_checked_at'] ?: 'Never') ?></td>
                             <td class="actions-cell">
                                 <?php if (!empty($b['latest_job_id']) && in_array($b['latest_status'], ['queued', 'running', 'paused'], true)): ?>
                                     <button type="button" class="btn btn-secondary btn-xs run-job-btn"
