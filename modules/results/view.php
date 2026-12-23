@@ -41,7 +41,7 @@ logAudit('MARKSHEET_VIEWED', 'result', $resultId, 'Viewed individual marksheet')
 $pageTitle = 'Annamalai University Examination Result';
 $pageSubtitle = 'Individual Student Statement of Marks / Grades';
 $activeNav = 'results';
-$breadcrumb = 'Student Results &rsaquo; Examination Result';
+$breadcrumb = 'Student Results › Examination Result';
 
 include __DIR__ . '/../../includes/header.php';
 ?>
