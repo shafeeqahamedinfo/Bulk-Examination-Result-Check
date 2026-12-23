@@ -78,6 +78,7 @@ $faculty    = trim((string)($_GET['faculty'] ?? ''));
 $department = trim((string)($_GET['department'] ?? ''));
 $semester   = trim((string)($_GET['semester'] ?? ''));
 $filter     = trim((string)($_GET['filter'] ?? ''));
+$feeStatus  = trim((string)($_GET['fee_status'] ?? ''));
 $sort       = trim((string)($_GET['sort'] ?? 'retrieved_at'));
 $dir        = strtoupper(trim((string)($_GET['dir'] ?? 'DESC'))) === 'ASC' ? 'ASC' : 'DESC';
 $page       = max(1, (int)($_GET['page'] ?? 1));
@@ -116,6 +117,10 @@ if ($department !== '') {
 if ($semester !== '') {
     $where[] = 'r.semester = ?';
     $params[] = $semester;
+}
+if ($feeStatus !== '') {
+    $where[] = 'r.fee_status = ?';
+    $params[] = $feeStatus;
 }
 
 switch ($filter) {
@@ -210,6 +215,14 @@ include __DIR__ . '/../../includes/header.php';
                 <option value="fee_blocked" <?= $filter === 'fee_blocked' ? 'selected' : '' ?>>Fee Blocked</option>
                 <option value="withheld" <?= $filter === 'withheld' ? 'selected' : '' ?>>Withheld</option>
                 <option value="technical_error" <?= $filter === 'technical_error' ? 'selected' : '' ?>>Technical / Other Errors</option>
+            </select>
+            <select name="fee_status" class="form-control">
+                <option value="">All Fee Statuses</option>
+                <option value="No Fee Due" <?= $feeStatus === 'No Fee Due' ? 'selected' : '' ?>>No Fee Due</option>
+                <option value="Fee Due" <?= $feeStatus === 'Fee Due' ? 'selected' : '' ?>>Fee Due</option>
+                <option value="Fee Partially Paid" <?= $feeStatus === 'Fee Partially Paid' ? 'selected' : '' ?>>Fee Partially Paid</option>
+                <option value="Fee Payment Pending" <?= $feeStatus === 'Fee Payment Pending' ? 'selected' : '' ?>>Fee Payment Pending</option>
+                <option value="Fee Information Unavailable" <?= $feeStatus === 'Fee Information Unavailable' ? 'selected' : '' ?>>Fee Info Unavailable</option>
             </select>
             <button type="submit" class="btn btn-primary">Filter</button>
             <a href="<?= e(url('modules/results/index.php')) ?>" class="btn btn-outline">Reset</a>

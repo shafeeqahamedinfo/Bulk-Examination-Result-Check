@@ -307,6 +307,8 @@ class BatchProcessor
                     'UPDATE results
                      SET total_marks = ?, maximum_marks = ?, result_status = ?, overall_outcome = ?,
                          overall_grade = ?, cgpa = ?, gpa = ?, arrear_count = ?,
+                         fee_status = ?, examination_fee = ?, tuition_fee = ?, hostel_fee = ?,
+                         other_fee = ?, total_fee_due = ?, fee_last_checked_at = NOW(),
                          semester = ?, exam_session = ?, previous_semester_details = ?,
                          status_message = ?, source_reference = ?, retrieved_at = NOW()
                      WHERE id = ?'
@@ -319,6 +321,12 @@ class BatchProcessor
                     $parsed['cgpa'],
                     $parsed['gpa'],
                     (int)($parsed['arrear_count'] ?? 0),
+                    $parsed['fee_status'] ?? ResultParser::FEE_STATUS_UNAVAILABLE,
+                    $parsed['examination_fee'] ?? null,
+                    $parsed['tuition_fee'] ?? null,
+                    $parsed['hostel_fee'] ?? null,
+                    $parsed['other_fee'] ?? null,
+                    $parsed['total_fee_due'] ?? null,
                     $parsed['semester'] ?: ($batch['semester'] ?? null),
                     $parsed['exam_session'] ?: ($batch['exam_session'] ?? null),
                     $parsed['previous_semester_details'],
@@ -331,9 +339,10 @@ class BatchProcessor
                 $this->pdo->prepare(
                     'INSERT INTO results (
                         student_id, batch_id, total_marks, maximum_marks, result_status, overall_outcome,
-                        overall_grade, cgpa, gpa, arrear_count, semester, exam_session,
-                        previous_semester_details, status_message, source_reference, retrieved_at
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
+                        overall_grade, cgpa, gpa, arrear_count,
+                        fee_status, examination_fee, tuition_fee, hostel_fee, other_fee, total_fee_due, fee_last_checked_at,
+                        semester, exam_session, previous_semester_details, status_message, source_reference, retrieved_at
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, NOW())'
                 )->execute([
                     $studentId,
                     $batchId,
@@ -345,6 +354,12 @@ class BatchProcessor
                     $parsed['cgpa'],
                     $parsed['gpa'],
                     (int)($parsed['arrear_count'] ?? 0),
+                    $parsed['fee_status'] ?? ResultParser::FEE_STATUS_UNAVAILABLE,
+                    $parsed['examination_fee'] ?? null,
+                    $parsed['tuition_fee'] ?? null,
+                    $parsed['hostel_fee'] ?? null,
+                    $parsed['other_fee'] ?? null,
+                    $parsed['total_fee_due'] ?? null,
                     $parsed['semester'] ?: ($batch['semester'] ?? null),
                     $parsed['exam_session'] ?: ($batch['exam_session'] ?? null),
                     $parsed['previous_semester_details'],

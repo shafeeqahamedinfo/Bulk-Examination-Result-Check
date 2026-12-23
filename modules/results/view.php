@@ -71,28 +71,42 @@ include __DIR__ . '/../../includes/header.php';
     </div>
 
     <div class="marksheet-student-grid">
-        <div><span>Register Number</span><strong><?= e($result['register_number']) ?></strong></div>
-        <div><span>Student Name</span><strong><?= e($result['student_name'] ?: 'Not Provided by Portal') ?></strong></div>
-        <div><span>Faculty</span><strong><?= e($result['faculty']) ?></strong></div>
-        <div><span>Degree / Programme</span><strong><?= e($result['degree_programme'] ?: '—') ?></strong></div>
-        <div><span>Department</span><strong><?= e($result['department'] ?: '—') ?></strong></div>
-        <div><span>Examination Session</span><strong><?= e($result['exam_session'] ?: '—') ?></strong></div>
-        <div><span>Semester</span><strong><?= e($result['semester'] ?: '—') ?></strong></div>
+        <div><span>1. Student Profile (Name)</span><strong><?= e($result['student_name'] ?: 'Not Provided by Portal') ?></strong></div>
+        <div><span>2. Register Number</span><strong><?= e($result['register_number']) ?></strong></div>
+        <div><span>3. Programme</span><strong><?= e($result['degree_programme'] ?: 'N/A') ?></strong></div>
+        <div><span>3. Faculty</span><strong><?= e($result['faculty']) ?></strong></div>
+        <div><span>Department</span><strong><?= e($result['department'] ?: 'N/A') ?></strong></div>
+        <div><span>Examination Session</span><strong><?= e($result['exam_session'] ?: 'N/A') ?></strong></div>
+        <div><span>Semester</span><strong><?= e($result['semester'] ?: 'N/A') ?></strong></div>
         <div><span>Batch</span><strong><?= e($result['batch_name']) ?></strong></div>
     </div>
 
-    <?php if ($result['result_status'] === 'FEE BLOCKED'): ?>
-        <div class="alert alert-warning mt-3">
-            <strong>Result Restricted – Fee Payment Pending</strong><br>
-            <?= e($result['status_message'] ?: 'The official portal indicated a fee payment restriction for this register number.') ?>
+    <!-- 4. Fee Due Details -->
+    <?php
+        $feeStatusVal = $result['fee_status'] ?? 'Fee Information Unavailable';
+        $feeBadgeClass = $feeStatusVal === 'No Fee Due'
+            ? 'badge-success'
+            : (in_array($feeStatusVal, ['Fee Due', 'Fee Partially Paid', 'Fee Payment Pending'], true) ? 'badge-warning' : 'badge-neutral');
+        $fmtMoney = static fn($val): string => ($val !== null && $val !== '') ? ('Rs. ' . number_format((float)$val, 2)) : 'N/A';
+    ?>
+    <div class="au-panel mt-3 mb-3">
+        <div class="au-panel-heading d-flex justify-content-between align-items-center">
+            <h3>4. Fee Due Details</h3>
+            <span class="badge <?= $feeBadgeClass ?>"><?= e($feeStatusVal) ?></span>
         </div>
-    <?php elseif ($result['result_status'] !== 'RESULT AVAILABLE'): ?>
-        <div class="alert alert-info mt-3">
-            <strong><?= e($result['result_status']) ?></strong><br>
-            <?= e($result['status_message'] ?: 'Result marksheet is not available.') ?>
+        <div class="card-body">
+            <div class="marksheet-summary-grid">
+                <div><span>Examination Fee</span><strong><?= e($fmtMoney($result['examination_fee'] ?? null)) ?></strong></div>
+                <div><span>Tuition Fee</span><strong><?= e($fmtMoney($result['tuition_fee'] ?? null)) ?></strong></div>
+                <div><span>Hostel Fee</span><strong><?= e($fmtMoney($result['hostel_fee'] ?? null)) ?></strong></div>
+                <div><span>Other Fee</span><strong><?= e($fmtMoney($result['other_fee'] ?? null)) ?></strong></div>
+                <div><span>Total Outstanding Fee</span><strong class="<?= ($result['total_fee_due'] ?? 0) > 0 ? 'text-danger' : '' ?>"><?= e($fmtMoney($result['total_fee_due'] ?? null)) ?></strong></div>
+                <div><span>Fee Last Checked</span><strong><?= e($result['fee_last_checked_at'] ?: ($result['retrieved_at'] ?: 'N/A')) ?></strong></div>
+            </div>
         </div>
-    <?php endif; ?>
+    </div>
 
+    <!-- 5 & 6. Statement of Marks/Grades & Subject-wise Results (when officially available) -->
     <?php if (!empty($subjects)): ?>
         <?php
             $groupedBySem = [];
@@ -171,6 +185,23 @@ include __DIR__ . '/../../includes/header.php';
             <div><span>Arrear Subjects</span><strong><?= (int)$result['arrear_count'] ?></strong></div>
         </div>
     <?php endif; ?>
+
+    <!-- 7. Examination Result Status -->
+    <div class="mt-3">
+        <?php if ($result['result_status'] === 'FEE BLOCKED'): ?>
+            <div class="alert alert-warning mb-0">
+                <strong>Examination Result Status:</strong> Not Available &ndash; Fee Restriction
+            </div>
+        <?php elseif ($result['result_status'] === 'RESULT AVAILABLE'): ?>
+            <div class="alert alert-success mb-0">
+                <strong>Examination Result Status:</strong> RESULT AVAILABLE (<?= e($result['overall_outcome']) ?>)
+            </div>
+        <?php else: ?>
+            <div class="alert alert-info mb-0">
+                <strong>Examination Result Status:</strong> <?= e($result['result_status']) ?> &mdash; <?= e($result['status_message'] ?: 'Result marksheet not available.') ?>
+            </div>
+        <?php endif; ?>
+    </div>
 
     <div class="marksheet-footer mt-4">
         <small class="text-muted">

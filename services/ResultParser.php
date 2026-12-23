@@ -17,6 +17,12 @@ class ResultParser
     public const STATUS_TECHNICAL_ERROR     = 'TECHNICAL ERROR';
     public const STATUS_MANUAL_VERIFICATION = 'MANUAL VERIFICATION REQUIRED';
 
+    public const FEE_STATUS_NONE        = 'No Fee Due';
+    public const FEE_STATUS_DUE         = 'Fee Due';
+    public const FEE_STATUS_PARTIAL     = 'Fee Partially Paid';
+    public const FEE_STATUS_PENDING     = 'Fee Payment Pending';
+    public const FEE_STATUS_UNAVAILABLE = 'Fee Information Unavailable';
+
     /**
      * Parse raw response body according to faculty.
      *
@@ -56,21 +62,34 @@ class ResultParser
             );
         }
 
-        // Pre-extract student metadata if HTML DOM is present (so Fee Blocked / Withheld / Unpublished keep student name)
+        // Pre-extract student metadata & fee details if HTML DOM is present
         $meta = [];
+        $feeInfo = [];
         $dom = $this->loadDom($rawBody);
-        if ($dom !== null) {
-            $meta = $this->extractMetadataFromDom(new DOMXPath($dom), $registerNumber, $faculty);
+        $xpath = $dom !== null ? new DOMXPath($dom) : null;
+        if ($xpath !== null) {
+            $meta = $this->extractMetadataFromDom($xpath, $registerNumber, $faculty);
+            $feeInfo = $this->extractFeeDetailsFromDom($xpath, $plainText);
         }
 
-        if ($this->isFeeBlocked($plainText)) {
+        $hasFeeDue = $this->isFeeBlocked($plainText)
+            || in_array($feeInfo['fee_status'] ?? '', [self::FEE_STATUS_DUE, self::FEE_STATUS_PARTIAL, self::FEE_STATUS_PENDING], true);
+
+        if ($hasFeeDue) {
+            $subjects = $xpath !== null ? $this->extractSubjectsFromTables($xpath) : [];
+            if (!empty($subjects)) {
+                // Scenario B: Fee due with examination results ALSO available
+                return $this->finalizeAvailableResult($meta, $subjects, $faculty, $registerNumber, $sourceRef, $feeInfo);
+            }
+            // Scenario C: Fee due with examination results restricted
             return $this->buildStatusResult(
                 self::STATUS_FEE_BLOCKED,
                 $registerNumber,
                 $faculty,
-                'Result Restricted – Fee Payment Pending',
+                'Not Available – Fee Restriction',
                 $sourceRef,
-                $meta
+                $meta,
+                $feeInfo
             );
         }
 
@@ -81,7 +100,8 @@ class ResultParser
                 $faculty,
                 'Result Withheld by University Examination Cell.',
                 $sourceRef,
-                $meta
+                $meta,
+                $feeInfo
             );
         }
 
@@ -91,7 +111,9 @@ class ResultParser
                 $registerNumber,
                 $faculty,
                 'Invalid Register Number or Record Not Found.',
-                $sourceRef
+                $sourceRef,
+                $meta,
+                $feeInfo
             );
         }
 
@@ -102,23 +124,24 @@ class ResultParser
                 $faculty,
                 'Examination result is not yet published.',
                 $sourceRef,
-                $meta
+                $meta,
+                $feeInfo
             );
         }
 
         // Faculty-specific HTML DOM parsing
         if (stripos($faculty, 'Engineering') !== false || stripos($faculty, 'ENGG') === 0) {
-            return $this->parseEngineeringHtml($rawBody, $registerNumber, $sourceRef);
+            return $this->parseEngineeringHtml($rawBody, $registerNumber, $sourceRef, $feeInfo);
         }
 
-        return $this->parseArtsHtml($rawBody, $registerNumber, $sourceRef);
+        return $this->parseArtsHtml($rawBody, $registerNumber, $sourceRef, $feeInfo);
     }
 
     /**
      * Engineering HTML Parser
      * Handles Engineering table layouts (Subject Code, Subject Name, Internal, External, Total, Grade, Result).
      */
-    private function parseEngineeringHtml(string $html, string $registerNumber, string $sourceRef): array
+    private function parseEngineeringHtml(string $html, string $registerNumber, string $sourceRef, array $feeInfo = []): array
     {
         $dom = $this->loadDom($html);
         if ($dom === null) {
@@ -127,7 +150,9 @@ class ResultParser
                 $registerNumber,
                 'Engineering',
                 'Unable to parse Engineering HTML response.',
-                $sourceRef
+                $sourceRef,
+                [],
+                $feeInfo
             );
         }
 
@@ -143,7 +168,8 @@ class ResultParser
                     'Engineering',
                     'Student record found, but no subject results are published in Statement of Marks/Grades yet.',
                     $sourceRef,
-                    $meta
+                    $meta,
+                    $feeInfo
                 );
             }
             return $this->buildStatusResult(
@@ -152,18 +178,19 @@ class ResultParser
                 'Engineering',
                 'No subject rows detected in Engineering result page.',
                 $sourceRef,
-                $meta
+                $meta,
+                $feeInfo
             );
         }
 
-        return $this->finalizeAvailableResult($meta, $subjects, 'Engineering', $registerNumber, $sourceRef);
+        return $this->finalizeAvailableResult($meta, $subjects, 'Engineering', $registerNumber, $sourceRef, $feeInfo);
     }
 
     /**
      * Arts HTML Parser
      * Handles Arts/Science/Humanities layouts (Part/Course Code, Title, CIA/Internal, ESE/External, Total, Grade/Status).
      */
-    private function parseArtsHtml(string $html, string $registerNumber, string $sourceRef): array
+    private function parseArtsHtml(string $html, string $registerNumber, string $sourceRef, array $feeInfo = []): array
     {
         $dom = $this->loadDom($html);
         if ($dom === null) {
@@ -172,7 +199,9 @@ class ResultParser
                 $registerNumber,
                 'Arts',
                 'Unable to parse Arts HTML response.',
-                $sourceRef
+                $sourceRef,
+                [],
+                $feeInfo
             );
         }
 
@@ -188,7 +217,8 @@ class ResultParser
                     'Arts',
                     'Student record found, but no subject results are published in Statement of Marks/Grades yet.',
                     $sourceRef,
-                    $meta
+                    $meta,
+                    $feeInfo
                 );
             }
             return $this->buildStatusResult(
@@ -197,11 +227,12 @@ class ResultParser
                 'Arts',
                 'No subject rows detected in Arts result page.',
                 $sourceRef,
-                $meta
+                $meta,
+                $feeInfo
             );
         }
 
-        return $this->finalizeAvailableResult($meta, $subjects, 'Arts', $registerNumber, $sourceRef);
+        return $this->finalizeAvailableResult($meta, $subjects, 'Arts', $registerNumber, $sourceRef, $feeInfo);
     }
 
     /**
@@ -282,7 +313,7 @@ class ResultParser
     /**
      * Build final RESULT AVAILABLE payload without inventing missing fields.
      */
-    private function finalizeAvailableResult(array $meta, array $subjects, string $faculty, string $registerNumber, string $sourceRef): array
+    private function finalizeAvailableResult(array $meta, array $subjects, string $faculty, string $registerNumber, string $sourceRef, array $feeInfo = []): array
     {
         $arrearCount = 0;
         $computedTotal = 0.0;
@@ -329,6 +360,12 @@ class ResultParser
             'cgpa'                      => $meta['cgpa'] ?? null,
             'gpa'                       => $meta['gpa'] ?? null,
             'arrear_count'              => $arrearCount,
+            'fee_status'                => $feeInfo['fee_status'] ?? self::FEE_STATUS_NONE,
+            'examination_fee'           => $feeInfo['examination_fee'] ?? null,
+            'tuition_fee'               => $feeInfo['tuition_fee'] ?? null,
+            'hostel_fee'                => $feeInfo['hostel_fee'] ?? null,
+            'other_fee'                 => $feeInfo['other_fee'] ?? null,
+            'total_fee_due'             => $feeInfo['total_fee_due'] ?? null,
             'previous_semester_details' => $meta['previous_semester_details'] ?? null,
             'status_message'            => 'Result retrieved successfully.',
             'source_reference'          => $sourceRef,
@@ -342,8 +379,13 @@ class ResultParser
         string $faculty,
         string $message,
         string $sourceRef,
-        array $meta = []
+        array $meta = [],
+        array $feeInfo = []
     ): array {
+        $defaultFeeStatus = ($status === self::STATUS_FEE_BLOCKED)
+            ? self::FEE_STATUS_DUE
+            : self::FEE_STATUS_UNAVAILABLE;
+
         return [
             'result_status'             => $status,
             'overall_outcome'           => 'NA',
@@ -360,10 +402,91 @@ class ResultParser
             'cgpa'                      => null,
             'gpa'                       => null,
             'arrear_count'              => 0,
+            'fee_status'                => $feeInfo['fee_status'] ?? $defaultFeeStatus,
+            'examination_fee'           => $feeInfo['examination_fee'] ?? null,
+            'tuition_fee'               => $feeInfo['tuition_fee'] ?? null,
+            'hostel_fee'                => $feeInfo['hostel_fee'] ?? null,
+            'other_fee'                 => $feeInfo['other_fee'] ?? null,
+            'total_fee_due'             => $feeInfo['total_fee_due'] ?? null,
             'previous_semester_details' => null,
             'status_message'            => $message,
             'source_reference'          => $sourceRef,
             'subjects'                  => [],
+        ];
+    }
+
+    /**
+     * Extract official fee due categories and balances from portal HTML.
+     *
+     * @return array<string, mixed>
+     */
+    private function extractFeeDetailsFromDom(DOMXPath $xpath, string $plainText): array
+    {
+        $examFee = null;
+        $tuitionFee = null;
+        $hostelFee = null;
+        $otherFee = null;
+        $explicitTotal = null;
+        $hasFeeSection = (bool)preg_match('/(you have following fee due|fee\s*due|examinations?\s*fee|tuition\s*fee|hostel\s*fee)/i', $plainText);
+
+        $rows = $xpath->query('//table//tr');
+        if ($rows) {
+            foreach ($rows as $tr) {
+                $cells = $xpath->query('./th|./td', $tr);
+                if (!$cells || $cells->length !== 2) {
+                    continue;
+                }
+                $label = rtrim(strtolower(trim($this->normalizeText($cells->item(0)->textContent))), ': ');
+                $rawVal = trim($this->normalizeText($cells->item(1)->textContent));
+                $cleanNum = preg_replace('/[^0-9.]/', '', $rawVal);
+                $numVal = ($cleanNum !== '' && is_numeric($cleanNum)) ? (float)$cleanNum : null;
+
+                if (preg_match('/^examinations?\s*fee$/i', $label)) {
+                    $examFee = $numVal;
+                    $hasFeeSection = true;
+                } elseif (preg_match('/^tuition\s*fee$/i', $label)) {
+                    $tuitionFee = $numVal;
+                    $hasFeeSection = true;
+                } elseif (preg_match('/^hostel\s*fee$/i', $label)) {
+                    $hostelFee = $numVal;
+                    $hasFeeSection = true;
+                } elseif (preg_match('/^total\s*(outstanding|fee|due).*$/i', $label)) {
+                    $explicitTotal = $numVal;
+                    $hasFeeSection = true;
+                } elseif (preg_match('/\bfee\b/i', $label) && $numVal !== null) {
+                    $otherFee = ($otherFee ?? 0.0) + $numVal;
+                    $hasFeeSection = true;
+                }
+            }
+        }
+
+        $totalDue = $explicitTotal;
+        if ($totalDue === null && ($examFee !== null || $tuitionFee !== null || $hostelFee !== null || $otherFee !== null)) {
+            $totalDue = (float)($examFee ?? 0) + (float)($tuitionFee ?? 0) + (float)($hostelFee ?? 0) + (float)($otherFee ?? 0);
+        }
+
+        $feeStatus = null;
+        if (preg_match('/you\s*have\s*following\s*fee\s*due/i', $plainText)) {
+            $feeStatus = self::FEE_STATUS_DUE;
+        } elseif (preg_match('/fee\s*partially\s*paid|partially\s*paid/i', $plainText)) {
+            $feeStatus = self::FEE_STATUS_PARTIAL;
+        } elseif (preg_match('/fee\s*payment\s*pending/i', $plainText)) {
+            $feeStatus = self::FEE_STATUS_PENDING;
+        } elseif ($totalDue !== null && $totalDue > 0) {
+            $feeStatus = self::FEE_STATUS_DUE;
+        } elseif (preg_match('/no\s*fee\s*due|fee\s*due\s*:\s*nil/i', $plainText)) {
+            $feeStatus = self::FEE_STATUS_NONE;
+        } elseif ($hasFeeSection) {
+            $feeStatus = self::FEE_STATUS_DUE;
+        }
+
+        return [
+            'fee_status'      => $feeStatus,
+            'examination_fee' => $examFee,
+            'tuition_fee'     => $tuitionFee,
+            'hostel_fee'      => $hostelFee,
+            'other_fee'       => $otherFee,
+            'total_fee_due'   => $totalDue,
         ];
     }
 
@@ -410,15 +533,15 @@ class ResultParser
                         continue;
                     }
                     $val = ltrim($val, ': ');
-                    if (preg_match('/^(student\s*name|name\s*of\s*the\s*candidate|candidate\s*name|name)$/', $label) && !$meta['student_name']) {
+                    if (preg_match('/^(student\s*name|name\s*of\s*the\s*candidate|candidate\s*name|name)$/', $label)) {
                         $meta['student_name'] = $val;
-                    } elseif (preg_match('/^(degree|programme|program|course)$/', $label) && !$meta['degree_programme']) {
+                    } elseif (preg_match('/^(degree|programme|program|course)$/', $label)) {
                         $meta['degree_programme'] = $val;
-                    } elseif (preg_match('/^(department|branch|discipline)$/', $label) && !$meta['department']) {
+                    } elseif (preg_match('/^(department|branch|discipline)$/', $label)) {
                         $meta['department'] = $val;
-                    } elseif (preg_match('/^(semester|sem)$/', $label) && !$meta['semester'] && !preg_match('/^(course\s*code|subject\s*code)$/i', $val)) {
+                    } elseif (preg_match('/^(semester|sem)$/', $label) && !preg_match('/^(course\s*code|subject\s*code)$/i', $val)) {
                         $meta['semester'] = $val;
-                    } elseif (preg_match('/^(exam\s*session|examination|month\s*(&|and)\s*year|session)$/', $label) && !$meta['exam_session']) {
+                    } elseif (preg_match('/^(exam\s*session|examination|month\s*(&|and)\s*year|session)$/', $label)) {
                         $meta['exam_session'] = $val;
                     } elseif (preg_match('/^cgpa$/', $label) && is_numeric($val)) {
                         $meta['cgpa'] = (float)$val;

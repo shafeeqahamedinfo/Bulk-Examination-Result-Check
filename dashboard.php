@@ -26,6 +26,9 @@ $summary = [
     'withheld'        => 0,
     'pending'         => 0,
     'errors'          => 0,
+    'with_fee_due'    => 0,
+    'without_fee_due' => 0,
+    'total_fee_due'   => 0.0,
 ];
 
 try {
@@ -39,7 +42,10 @@ try {
             SUM(CASE WHEN result_status = 'FEE BLOCKED' THEN 1 ELSE 0 END) AS fee_blocked,
             SUM(CASE WHEN result_status = 'RESULT WITHHELD' THEN 1 ELSE 0 END) AS withheld,
             SUM(CASE WHEN result_status = 'RESULT NOT PUBLISHED' THEN 1 ELSE 0 END) AS not_published,
-            SUM(CASE WHEN result_status IN ('TECHNICAL ERROR', 'MANUAL VERIFICATION REQUIRED', 'INVALID REGISTER NUMBER') THEN 1 ELSE 0 END) AS errors
+            SUM(CASE WHEN result_status IN ('TECHNICAL ERROR', 'MANUAL VERIFICATION REQUIRED', 'INVALID REGISTER NUMBER') THEN 1 ELSE 0 END) AS errors,
+            SUM(CASE WHEN fee_status IN ('Fee Due', 'Fee Partially Paid', 'Fee Payment Pending') THEN 1 ELSE 0 END) AS with_fee_due,
+            SUM(CASE WHEN fee_status = 'No Fee Due' THEN 1 ELSE 0 END) AS without_fee_due,
+            COALESCE(SUM(CASE WHEN fee_status IN ('Fee Due', 'Fee Partially Paid', 'Fee Payment Pending') AND total_fee_due IS NOT NULL THEN total_fee_due ELSE 0 END), 0) AS total_fee_due
         FROM results
     ")->fetch();
 
@@ -60,6 +66,9 @@ try {
     $summary['withheld']        = (int)($resStats['withheld'] ?? 0);
     $summary['not_published']   = (int)($resStats['not_published'] ?? 0);
     $summary['errors']          = (int)($resStats['errors'] ?? 0);
+    $summary['with_fee_due']    = (int)($resStats['with_fee_due'] ?? 0);
+    $summary['without_fee_due'] = (int)($resStats['without_fee_due'] ?? 0);
+    $summary['total_fee_due']   = (float)($resStats['total_fee_due'] ?? 0);
 
     $recentBatches = $pdo->query("
         SELECT b.*,
@@ -75,6 +84,48 @@ try {
 } catch (Throwable $e) {
     $dbError = $e->getMessage();
     $recentBatches = [];
+}
+
+// Fee Due Student List filters on Dashboard
+$feeRegSearch = trim((string)($_GET['fee_reg'] ?? ''));
+$feeFaculty   = trim((string)($_GET['fee_faculty'] ?? ''));
+$feeProg      = trim((string)($_GET['fee_prog'] ?? ''));
+$feeStatusFlt = trim((string)($_GET['fee_status'] ?? ''));
+
+$feeWhere = ["r.fee_status IN ('Fee Due', 'Fee Partially Paid', 'Fee Payment Pending')"];
+$feeParams = [];
+if ($feeStatusFlt !== '') {
+    $feeWhere = ['r.fee_status = ?'];
+    $feeParams[] = $feeStatusFlt;
+}
+if ($feeRegSearch !== '') {
+    $feeWhere[] = 's.register_number LIKE ?';
+    $feeParams[] = '%' . $feeRegSearch . '%';
+}
+if ($feeFaculty !== '') {
+    $feeWhere[] = 's.faculty = ?';
+    $feeParams[] = $feeFaculty;
+}
+if ($feeProg !== '') {
+    $feeWhere[] = 's.degree_programme LIKE ?';
+    $feeParams[] = '%' . $feeProg . '%';
+}
+
+$feeList = [];
+try {
+    $feeStmt = $pdo->prepare(
+        'SELECT r.id, s.register_number, s.student_name, s.degree_programme, s.faculty,
+                r.fee_status, r.examination_fee, r.tuition_fee, r.hostel_fee, r.other_fee, r.total_fee_due, r.result_status
+         FROM results r
+         JOIN students s ON s.id = r.student_id
+         WHERE ' . implode(' AND ', $feeWhere) . '
+         ORDER BY COALESCE(r.total_fee_due, 0) DESC, s.register_number ASC
+         LIMIT 25'
+    );
+    $feeStmt->execute($feeParams);
+    $feeList = $feeStmt->fetchAll();
+} catch (Throwable $e) {
+    $feeList = [];
 }
 
 $portalUrl = getSetting('official_portal_url', OFFICIAL_RESULT_URL);
@@ -214,6 +265,100 @@ include __DIR__ . '/includes/header.php';
                     <strong><?= number_format($summary['pending']) ?></strong>
                 </div>
             </div>
+            <div class="col-lg-3 col-md-4 col-sm-6">
+                <div class="au-summary-box box-amber">
+                    <span>Students With Fee Due</span>
+                    <strong><?= number_format($summary['with_fee_due']) ?></strong>
+                </div>
+            </div>
+            <div class="col-lg-3 col-md-4 col-sm-6">
+                <div class="au-summary-box box-green">
+                    <span>Students Without Fee Due</span>
+                    <strong><?= number_format($summary['without_fee_due']) ?></strong>
+                </div>
+            </div>
+            <div class="col-lg-3 col-md-4 col-sm-6">
+                <div class="au-summary-box box-red">
+                    <span>Total Outstanding Fee</span>
+                    <strong>Rs. <?= number_format($summary['total_fee_due'], 2) ?></strong>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- Section 3B: Fee Due Student List -->
+<section class="au-panel">
+    <div class="au-panel-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h3>Fee Due Student List</h3>
+        <a href="<?= e(url('modules/results/export.php?type=fee_blocked')) ?>" class="btn btn-outline btn-xs">Export Fee-Blocked CSV</a>
+    </div>
+    <div class="card-body">
+        <form method="GET" action="" class="row g-2 mb-3">
+            <div class="col-md-3">
+                <input type="text" name="fee_reg" value="<?= e($feeRegSearch) ?>" class="form-control" placeholder="Search Register Number...">
+            </div>
+            <div class="col-md-3">
+                <select name="fee_faculty" class="form-select">
+                    <option value="">All Faculties</option>
+                    <?= renderFacultyOptions($feeFaculty) ?>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <input type="text" name="fee_prog" value="<?= e($feeProg) ?>" class="form-control" placeholder="Programme...">
+            </div>
+            <div class="col-md-2">
+                <select name="fee_status" class="form-select">
+                    <option value="">All Fee Dues</option>
+                    <option value="Fee Due" <?= $feeStatusFlt === 'Fee Due' ? 'selected' : '' ?>>Fee Due</option>
+                    <option value="Fee Partially Paid" <?= $feeStatusFlt === 'Fee Partially Paid' ? 'selected' : '' ?>>Fee Partially Paid</option>
+                    <option value="Fee Payment Pending" <?= $feeStatusFlt === 'Fee Payment Pending' ? 'selected' : '' ?>>Fee Payment Pending</option>
+                    <option value="No Fee Due" <?= $feeStatusFlt === 'No Fee Due' ? 'selected' : '' ?>>No Fee Due</option>
+                    <option value="Fee Information Unavailable" <?= $feeStatusFlt === 'Fee Information Unavailable' ? 'selected' : '' ?>>Fee Info Unavailable</option>
+                </select>
+            </div>
+            <div class="col-md-2 d-flex gap-1">
+                <button type="submit" class="btn au-btn-blue w-100">Filter</button>
+                <a href="<?= e(url('dashboard.php')) ?>" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+        <div class="table-responsive">
+            <table class="data-table compact-table">
+                <thead>
+                    <tr>
+                        <th>Register No.</th>
+                        <th>Student Name</th>
+                        <th>Programme</th>
+                        <th>Faculty</th>
+                        <th>Exam Fee</th>
+                        <th>Tuition Fee</th>
+                        <th>Hostel Fee</th>
+                        <th>Total Due</th>
+                        <th>Fee Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($feeList)): ?>
+                        <tr><td colspan="10" class="text-center text-muted py-2">No matching fee records found.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($feeList as $fl): ?>
+                            <tr>
+                                <td><strong><?= e($fl['register_number']) ?></strong></td>
+                                <td><?= e($fl['student_name'] ?: 'N/A') ?></td>
+                                <td><?= e($fl['degree_programme'] ?: 'N/A') ?></td>
+                                <td><?= e($fl['faculty']) ?></td>
+                                <td><?= $fl['examination_fee'] !== null ? 'Rs. ' . number_format((float)$fl['examination_fee'], 2) : 'N/A' ?></td>
+                                <td><?= $fl['tuition_fee'] !== null ? 'Rs. ' . number_format((float)$fl['tuition_fee'], 2) : 'N/A' ?></td>
+                                <td><?= $fl['hostel_fee'] !== null ? 'Rs. ' . number_format((float)$fl['hostel_fee'], 2) : 'N/A' ?></td>
+                                <td><strong><?= $fl['total_fee_due'] !== null ? 'Rs. ' . number_format((float)$fl['total_fee_due'], 2) : 'N/A' ?></strong></td>
+                                <td><span class="badge badge-warning"><?= e($fl['fee_status']) ?></span></td>
+                                <td><a href="<?= e(url('modules/results/view.php?id=' . (int)$fl['id'])) ?>" class="btn btn-primary btn-xs">View</a></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
         </div>
     </div>
 </section>
