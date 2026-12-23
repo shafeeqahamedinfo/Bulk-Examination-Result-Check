@@ -1,0 +1,12 @@
+# Runtime uploads and generated exports (keep .htaccess)
+uploads/*
+!uploads/.htaccess
+exports/*
+!exports/.htaccess
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

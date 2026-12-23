@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="76" height="76" role="img" aria-label="Annamalai University Emblem">
+  <circle cx="50" cy="50" r="47" fill="#fff" stroke="#336699" stroke-width="4"/>
+  <circle cx="50" cy="50" r="41" fill="none" stroke="#b45309" stroke-width="1.5"/>
+  <path d="M50 18 L60 36 L78 36 L64 48 L69 66 L50 56 L31 66 L36 48 L22 36 L40 36 Z" fill="#336699" opacity="0.14"/>
+  <text x="50" y="54" text-anchor="middle" font-family="Georgia, serif" font-size="24" font-weight="bold" fill="#336699">AU</text>
+  <text x="50" y="72" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="bold" fill="#1e3a5f">ESTD. 1929</text>
+</svg>
